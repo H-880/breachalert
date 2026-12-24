@@ -22,7 +22,7 @@ def _hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 def send_link(path, watch_id, email, base_url):
-    """Save only the token hash and put the link in the local test mailbox."""
+    """Return "sent" or "failed" for a real email, or "local" for the test mailbox."""
     token = secrets.token_urlsafe(32)
     with closing(_connect(path)) as con, con:
         con.execute("INSERT OR REPLACE INTO verifications VALUES (?,?,?,NULL)",
@@ -33,8 +33,10 @@ def send_link(path, watch_id, email, base_url):
         else:
             con.execute("INSERT OR REPLACE INTO mail VALUES (?,?,?)", (watch_id, email, link))
     if live.is_real(email):
-        live.send_mail(email, "Confirm your BreachAlert subscription",
-                       f"Open this link to confirm. If you did not ask for it, ignore this mail.\n\n{link}")
+        ok = live.send_mail(email, "Confirm your BreachAlert subscription",
+                            f"Open this link to confirm. If you did not ask for it, ignore this mail.\n\n{link}")
+        return "sent" if ok else "failed"
+    return "local"
 
 def find(path, token):
     """Return the watch ID for a valid, unused, unexpired token, else None."""

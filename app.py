@@ -110,8 +110,7 @@ def resend_link(watch_id: str, user_id: str = Depends(current_user)):
     watch = own_watch(watch_id, user_id)
     if watch["verified"]:
         raise HTTPException(status_code=400, detail="Already verified")
-    verify.send_link(DB_PATH, watch_id, watch["email"], BASE_URL)
-    return {"status": "sent"}
+    return {"status": verify.send_link(DB_PATH, watch_id, watch["email"], BASE_URL)}
 
 BAD_LINK = HTMLResponse("<p>This link is invalid, used or expired.</p>", status_code=400)
 

@@ -52,6 +52,21 @@ function Login({ onLogin }) {
   </form>;
 }
 
+function SendLink({ id }) {
+  const [state, setState] = useState('idle');
+  const looks = {
+    idle: ['Send link', '#4f46e5'], sending: ['Sending...', '#4b5563'], sent: ['Sent ✓', '#15803d'],
+    failed: ['Not sent. Try again', '#b91c1c'], local: ['Test mailbox only', '#b45309'] };
+  async function send() {
+    setState('sending');
+    try {
+      const res = await api(`/api/watches/${id}/resend`, 'POST');
+      setState(res.ok ? (await res.json()).status : 'failed');
+    } catch { setState('failed'); }
+  }
+  return <button style={{ background: looks[state][1] }} disabled={state === 'sending' || state === 'sent'} onClick={send}>{looks[state][0]}</button>;
+}
+
 function Dashboard({ user, onLogout }) {
   const [watches, setWatches] = useState([]);
   const [exposures, setExposures] = useState([]);
@@ -94,7 +109,7 @@ function Dashboard({ user, onLogout }) {
         <b>{w.email}</b> {w.verified ? '✅ Verified' : '⚠️ Unverified'}<br />
         {w.verified
           ? <button onClick={() => act(`/api/watches/${w.id}/check`, 'POST')}>Check now</button>
-          : <button onClick={() => act(`/api/watches/${w.id}/resend`, 'POST', null, 'Link created. Check that inbox. For .test addresses run: python show_mail.py')}>Send link</button>}
+          : <SendLink id={w.id} />}
         <button className="red" onClick={() => act(`/api/watches/${w.id}`, 'DELETE')}>Delete</button>
       </div>)}
     </div>
