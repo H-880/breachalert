@@ -8,7 +8,7 @@ import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
-from starter import db, live
+from starter import db, live, plans, store
 
 CACHE_SECONDS = 24 * 3600
 log = logging.getLogger("breachalert")
@@ -30,14 +30,32 @@ def _connect(path):
     con.execute("CREATE TABLE IF NOT EXISTS cache (watch_id TEXT PRIMARY KEY, record TEXT, expires REAL)")
     return con
 
+def cache_get(path, watch_id):
+    if store.client:
+        return store.client.get("breachalert:cache:" + watch_id)
+    with closing(_connect(path)) as con:
+        row = con.execute("SELECT record FROM cache WHERE watch_id = ? AND expires > ?",
+                          (watch_id, time.time())).fetchone()
+    return row and row[0]
+
+def cache_put(path, watch_id, record):
+    if store.client:
+        store.client.setex("breachalert:cache:" + watch_id, CACHE_SECONDS, record)
+        return
+    with closing(_connect(path)) as con, con:
+        con.execute("INSERT OR REPLACE INTO cache VALUES (?,?,?)",
+                    (watch_id, record, time.time() + CACHE_SECONDS))
+
 def forget(path, watch_id):
+    if store.client:
+        store.client.delete("breachalert:cache:" + watch_id)
     with closing(_connect(path)) as con, con:
         con.execute("DELETE FROM cache WHERE watch_id = ?", (watch_id,))
 
 class Scanner:
     def __init__(self, engine, path, provider, interval=2.0):
         self.engine, self.path, self.provider, self.interval = engine, path, provider, interval
-        self.jobs = queue.Queue()
+        self.jobs = store.RedisQueue() if store.client else queue.Queue()
         self.pending = set()
         self.last = {}  # watch ID -> status of its latest queued check
         self.stop = threading.Event()
@@ -46,11 +64,9 @@ class Scanner:
         watch = self.engine.get_watch(watch_id)
         if not watch or not watch["verified"]:
             return {"status": "skipped"}
-        with closing(_connect(self.path)) as con:
-            row = con.execute("SELECT record FROM cache WHERE watch_id = ? AND expires > ?",
-                              (watch_id, time.time())).fetchone()
-        cached = bool(row) and not fresh
-        record = json.loads(row[0]) if cached else {}
+        hit = cache_get(self.path, watch_id)
+        cached = bool(hit) and not fresh
+        record = json.loads(hit) if cached else {}
 
         def fetch():
             if not cached:
@@ -60,15 +76,15 @@ class Scanner:
 
         result = self.engine.scan(watch_id, fetch)
         db.save(self.path, self.engine)
+        if result.get("alerts_sent"):
+            plans.alert(self.path, watch["user_id"], len(result["alerts_sent"]))
         if result.get("alerts_sent") and live.is_real(watch["email"]):
             live.send_mail(watch["email"], "BreachAlert: your address appears in a breach",
                            "Found in: " + ", ".join(result["alerts_sent"]) +
                            "\nChange reused passwords and watch for phishing.")
         # Cache successful answers only, and never for a watch deleted during the scan
         if not cached and result["status"] in ("success", "ok") and self.engine.get_watch(watch_id):
-            with closing(_connect(self.path)) as con, con:
-                con.execute("INSERT OR REPLACE INTO cache VALUES (?,?,?)",
-                            (watch_id, json.dumps(record), time.time() + CACHE_SECONDS))
+            cache_put(self.path, watch_id, json.dumps(record))
         return {**result, "cached": cached}
 
     def enqueue(self, watch_id, fresh=False):
@@ -81,7 +97,7 @@ class Scanner:
 
     def enqueue_all(self):
         for watch in list(self.engine.watched_emails):
-            if watch["verified"]:
+            if watch["verified"] and plans.get(self.path, watch["user_id"])["plan"] == "family":
                 self.enqueue(watch["id"], fresh=True)
 
     def run_one(self, wait=1.0):

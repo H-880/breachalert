@@ -202,6 +202,34 @@ ${rows ? `<table><tr><th>Breach</th><th>Email</th><th>Date</th><th>Risk</th><th>
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+function Plan() {
+  const [info, setInfo] = useState(null);
+  const [phone, setPhone] = useState('');
+  const [code, setCode] = useState('');
+  async function call(url, body, method = 'POST') {
+    const res = await api(url, method, body);
+    const data = await res.json();
+    if (!res.ok) return alert(typeof data.detail === 'string' ? data.detail : 'Check the format, e.g. +919876543210');
+    return data;
+  }
+  const load = () => call('/api/plan', undefined, 'GET').then(d => d && setInfo(d));
+  useEffect(() => {
+    // Back from Stripe: ask the server to check the payment
+    const id = new URLSearchParams(location.search).get('session_id');
+    (id ? call('/api/upgrade/confirm?session_id=' + encodeURIComponent(id)).then(d => d && history.replaceState(null, '', '/')) : Promise.resolve()).then(load);
+  }, []);
+  if (!info) return null;
+  return <div className="card"><h2>Your plan: {info.plan === 'family' ? 'Family' : 'Free'}</h2>
+    {info.plan === 'free'
+      ? <p>1 email, manual checks only. <button onClick={async () => { const d = await call('/api/upgrade'); if (d) d.url ? location.assign(d.url) : load(); }}>Upgrade to Family</button></p>
+      : <div><p>5 emails, nightly checks and SMS alerts. SMS number: {info.phone || 'not set'}</p>
+          <input placeholder="+919876543210" value={phone} onChange={e => setPhone(e.target.value)} />
+          <button onClick={async () => { if (await call('/api/phone', { phone })) alert('Code sent'); }}>Send code</button>
+          <input placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value)} />
+          <button onClick={async () => { if (await call('/api/phone/confirm', { code })) load(); }}>Confirm number</button></div>}
+  </div>;
+}
+
 function Dashboard({ user, live, onLogout }) {
   const [watches, setWatches] = useState([]);
   const [exposures, setExposures] = useState([]);
@@ -249,6 +277,7 @@ function Dashboard({ user, live, onLogout }) {
     <main>
       <div className="top" id="overview"><h1>Overview</h1>
         <div>👤 {user} <button onClick={() => downloadReport(user, watches, sorted)}>⬇️ Download report</button> <button onClick={async () => { await api('/api/logout', 'POST'); onLogout(); }}>Log out</button></div></div>
+      <Plan />
       <div className="stats">{stats.map(([label, value, color]) => <div className="card" key={label}>{label}<strong style={{ color }}>{value}</strong></div>)}</div>
       <div className="cols">
         <Charts exposures={exposures} />

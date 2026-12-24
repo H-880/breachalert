@@ -9,7 +9,8 @@ from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from starter import auth, db, hibp, live, scanner as scans, verify
+import httpx
+from starter import auth, db, hibp, live, plans, scanner as scans, verify
 from starter.core import BreachMonitorEngine, load_fixture
 
 DB_PATH = Path(os.environ.get("BREACHALERT_DB") or Path(__file__).parent / "breachalert.db")
@@ -98,6 +99,9 @@ def add_watch(body: NewWatch, user_id: str = Depends(current_user)):
     email = body.email.lower()
     if any(w["email"] == email for w in get_watches(user_id)):
         raise HTTPException(status_code=400, detail="You already watch this address")
+    info = plans.get(DB_PATH, user_id)
+    if len(get_watches(user_id)) >= info["limit"]:
+        raise HTTPException(status_code=400, detail=f"Your {info['plan']} plan allows {info['limit']} email(s)")
     # The server picks the ID and owner. It stays unverified until the link is used.
     watch = {"id": secrets.token_urlsafe(12), "user_id": user_id, "email": email, "verified": False}
     engine.watched_emails.append(watch)
@@ -167,6 +171,45 @@ def check_now(watch_id: str, user_id: str = Depends(current_user)):
 def check_status(watch_id: str, user_id: str = Depends(current_user)):
     own_watch(watch_id, user_id)
     return {"status": scanner.last.get(watch_id, "pending")}
+
+class Phone(BaseModel):
+    phone: str = Field(pattern=r"^\+[1-9]\d{7,14}$")
+
+class Code(BaseModel):
+    code: str = Field(pattern=r"^\d{6}$")
+
+@app.get("/api/plan")
+def my_plan(user_id: str = Depends(current_user)):
+    return plans.get(DB_PATH, user_id)
+
+@app.post("/api/upgrade")
+def upgrade(user_id: str = Depends(current_user)):
+    try:
+        return {"url": plans.upgrade(DB_PATH, user_id, BASE_URL)}
+    except (ValueError, httpx.HTTPError):
+        raise HTTPException(status_code=502, detail="Payment is not set up or Stripe is unavailable")
+
+@app.post("/api/upgrade/confirm")
+def confirm_upgrade(session_id: str, user_id: str = Depends(current_user)):
+    try:
+        paid = plans.confirm(DB_PATH, user_id, session_id)
+    except (ValueError, httpx.HTTPError):
+        paid = False
+    if not paid:
+        raise HTTPException(status_code=400, detail="Payment not confirmed")
+    return plans.get(DB_PATH, user_id)
+
+@app.post("/api/phone")
+def add_phone(body: Phone, user_id: str = Depends(current_user)):
+    if not plans.send_code(DB_PATH, user_id, body.phone):
+        raise HTTPException(status_code=400, detail="Could not send a code (Family plan only, one per minute)")
+    return {"status": "sent"}
+
+@app.post("/api/phone/confirm")
+def confirm_phone(body: Code, user_id: str = Depends(current_user)):
+    if not plans.check_code(DB_PATH, user_id, body.code):
+        raise HTTPException(status_code=400, detail="Wrong or expired code")
+    return plans.get(DB_PATH, user_id)
 
 @app.get("/api/breaches")
 def known_breaches(q: str = "", user_id: str = Depends(current_user)):

@@ -1,3 +1,5 @@
+from unittest import mock
+from starter import plans
 """One API test for each line of ACCEPTANCE.md. Writes TEST_REPORT.md with the actual results."""
 import os
 import tempfile
@@ -42,7 +44,11 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         return client
 
-    def add(self, email="alex@example.test", verified=True):
+    def add(self, *args, **kwargs):
+        with mock.patch.dict(plans.LIMITS, {'free': 5}):
+            return self._add(*args, **kwargs)
+
+    def _add(self, email="alex@example.test", verified=True):
         watch = self.user.post("/api/watches", json={"email": email}).json()
         if verified:
             link = [l for e, l in verify.mailbox(app.DB_PATH) if e == email][-1]
