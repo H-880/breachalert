@@ -185,6 +185,23 @@ function Charts({ exposures }) {
   </React.Fragment>;
 }
 
+function downloadReport(user, watches, exposures) {
+  const safe = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const emailOf = id => watches.find(w => w.id === id)?.email;
+  const rows = exposures.map(x => { const c = x.data_classes || [];
+    return `<tr><td>${safe(x.breach_name)}</td><td>${safe(emailOf(x.watch_id))}</td><td>${safe(x.breach_date || 'unknown')}</td><td>${risk(c)[0]}</td><td>${safe(c.join(', '))}</td><td>${safe(advice(c).join(' '))}</td></tr>`; }).join('');
+  const emails = watches.map(w => `<li>${safe(w.email)}: ${w.verified ? 'verified' : 'unverified'}</li>`).join('');
+  const page = `<!DOCTYPE html><meta charset="utf-8"><title>BreachAlert report</title>
+<style>body{font:14px system-ui,sans-serif;margin:30px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}</style>
+<h1>BreachAlert report</h1><p>User: ${safe(user)} · Created: ${safe(new Date().toLocaleString())}</p><h2>Watched emails</h2><ul>${emails}</ul><h2>Breaches found: ${exposures.length}</h2>
+${rows ? `<table><tr><th>Breach</th><th>Email</th><th>Date</th><th>Risk</th><th>Leaked data</th><th>What to do</th></tr>${rows}</table>` : '<p>No breaches recorded. This does not prove an address was never leaked.</p>'}`;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([page], { type: 'text/html' }));
+  link.download = 'breachalert-report.html';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 function Dashboard({ user, live, onLogout }) {
   const [watches, setWatches] = useState([]);
   const [exposures, setExposures] = useState([]);
@@ -231,7 +248,7 @@ function Dashboard({ user, live, onLogout }) {
     <nav><b>🛡️ BreachAlert</b><a href="#overview">📊 Overview</a><a href="#emails">📧 Emails</a><a href="#exposures">🚨 Exposures</a><a href="#password">🔑 Password check</a><a href="#known">🌐 Known breaches</a></nav>
     <main>
       <div className="top" id="overview"><h1>Overview</h1>
-        <div>👤 {user} <button onClick={async () => { await api('/api/logout', 'POST'); onLogout(); }}>Log out</button></div></div>
+        <div>👤 {user} <button onClick={() => downloadReport(user, watches, sorted)}>⬇️ Download report</button> <button onClick={async () => { await api('/api/logout', 'POST'); onLogout(); }}>Log out</button></div></div>
       <div className="stats">{stats.map(([label, value, color]) => <div className="card" key={label}>{label}<strong style={{ color }}>{value}</strong></div>)}</div>
       <div className="cols">
         <Charts exposures={exposures} />
