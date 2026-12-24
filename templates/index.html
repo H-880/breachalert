@@ -67,6 +67,30 @@ function SendLink({ id }) {
   return <button style={{ background: looks[state][1] }} disabled={state === 'sending' || state === 'sent'} onClick={send}>{looks[state][0]}</button>;
 }
 
+function CheckNow({ id, onDone }) {
+  const [state, setState] = useState('idle');
+  const looks = {
+    idle: ['Check now', '#4f46e5'], checking: ['Checking...', '#4b5563'],
+    done: ['Checked ✓', '#15803d'], failed: ['Not checked. Try again', '#b91c1c'] };
+  async function check() {
+    setState('checking');
+    try {
+      const url = `/api/watches/${id}/check`;
+      if (!(await api(url, 'POST')).ok) return setState('failed');
+      for (let i = 0; i < 40; i++) {
+        await new Promise(wait => setTimeout(wait, 1000));
+        const { status } = await (await api(url)).json();
+        if (status !== 'pending') {
+          await onDone();
+          return setState(status === 'success' || status === 'ok' ? 'done' : 'failed');
+        }
+      }
+      setState('failed');
+    } catch { setState('failed'); }
+  }
+  return <button style={{ background: looks[state][1] }} disabled={state === 'checking'} onClick={check}>{looks[state][0]}</button>;
+}
+
 function Dashboard({ user, onLogout }) {
   const [watches, setWatches] = useState([]);
   const [exposures, setExposures] = useState([]);
@@ -108,7 +132,7 @@ function Dashboard({ user, onLogout }) {
       {watches.map(w => <div className="row" key={w.id}>
         <b>{w.email}</b> {w.verified ? '✅ Verified' : '⚠️ Unverified'}<br />
         {w.verified
-          ? <button onClick={() => act(`/api/watches/${w.id}/check`, 'POST')}>Check now</button>
+          ? <CheckNow id={w.id} onDone={load} />
           : <SendLink id={w.id} />}
         <button className="red" onClick={() => act(`/api/watches/${w.id}`, 'DELETE')}>Delete</button>
       </div>)}

@@ -163,6 +163,11 @@ def check_now(watch_id: str, user_id: str = Depends(current_user)):
     scanner.enqueue(watch_id)
     return {"status": "queued"}
 
+@app.get("/api/watches/{watch_id}/check")
+def check_status(watch_id: str, user_id: str = Depends(current_user)):
+    own_watch(watch_id, user_id)
+    return {"status": scanner.last.get(watch_id, "pending")}
+
 @app.get("/api/exposures")
 def get_exposures(user_id: str = Depends(current_user)):
     ids = {w["id"] for w in get_watches(user_id)}

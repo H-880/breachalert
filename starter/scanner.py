@@ -39,6 +39,7 @@ class Scanner:
         self.engine, self.path, self.provider, self.interval = engine, path, provider, interval
         self.jobs = queue.Queue()
         self.pending = set()
+        self.last = {}  # watch ID -> status of its latest queued check
         self.stop = threading.Event()
 
     def scan(self, watch_id, fresh=False):
@@ -74,6 +75,7 @@ class Scanner:
         if watch_id in self.pending:
             return False
         self.pending.add(watch_id)
+        self.last.pop(watch_id, None)
         self.jobs.put((watch_id, fresh, 0))
         return True
 
@@ -90,6 +92,7 @@ class Scanner:
             return None
         self.pending.discard(watch_id)
         result = self.scan(watch_id, fresh)
+        self.last[watch_id] = result["status"]
         log.warning("scan %s: %s", watch_id, result["status"])  # no email address in logs
         if result["status"] == "rate_limited" and tries < 3:
             self.stop.wait(result["retry_after_seconds"])
