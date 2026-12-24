@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BreachAlert Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.25.6/babel.min.js"></script>
+<style>
+body{background:#111827;color:#f3f4f6;font-family:system-ui,sans-serif;max-width:760px;margin:auto;padding:20px}
+h1{color:#ef4444}h2{color:#818cf8;font-size:1.2rem}
+.card{background:#1f2937;border-radius:8px;padding:18px;margin-bottom:18px}
+input,select,button{font:inherit;padding:9px;border-radius:6px;border:1px solid #374151;background:#111827;color:inherit;margin:4px 4px 4px 0}
+button{background:#4f46e5;cursor:pointer}.red{background:#7f1d1d}
+.row{border-top:1px solid #374151;padding:10px 0}.tag{display:inline-block;background:#374151;border-radius:12px;padding:3px 10px;margin:3px}
+</style>
+</head>
+<body>
+<div id="root">Loading...</div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect } = React;
+const ICONS = { 'Passwords': '🔑', 'Email addresses': '📧', 'Phone numbers': '📱', 'Dates of birth': '🎂', 'Credit cards': '💳' };
+
+function advice(classes) {
+  const tips = [];
+  if (classes.includes('Passwords')) tips.push('Change this password everywhere you used it and use a password manager.');
+  if (classes.includes('Credit cards')) tips.push('Contact your bank and consider freezing your credit.');
+  if (classes.includes('Phone numbers')) tips.push('Be careful with unexpected calls and text messages.');
+  return tips.length ? tips : ['Watch for phishing emails that mention this service.'];
+}
+
+const api = (url, method = 'GET', body) => fetch(url, {
+  method, headers: body && { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+
+function Login({ onLogin }) {
+  const [signup, setSignup] = useState(false);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  async function submit(e) {
+    e.preventDefault();
+    if (signup && !(await api('/api/signup', 'POST', { username, password })).ok)
+      return alert('Sign up failed. Check the rules or try another username.');
+    if (!(await api('/api/login', 'POST', { username, password })).ok) return alert('Login failed');
+    onLogin(username);
+  }
+  return <form className="card" onSubmit={submit}>
+    <input placeholder="Username" value={username} onChange={e => setUsername(e.target.value)} required />
+    <input placeholder="Password" type="password" value={password} onChange={e => setPassword(e.target.value)} required />
+    <button>{signup ? 'Sign up' : 'Log in'}</button>
+    {signup && <p>Username: 3 to 20 small letters, numbers or _. Password: at least 8 characters.</p>}
+    <p><button type="button" onClick={() => setSignup(!signup)}>{signup ? 'I already have an account' : 'Create a new account'}</button></p>
+  </form>;
+}
+
+function Dashboard({ user, onLogout }) {
+  const [watches, setWatches] = useState([]);
+  const [exposures, setExposures] = useState([]);
+  const [email, setEmail] = useState('');
+  const [target, setTarget] = useState('');
+  const [status, setStatus] = useState(200);
+  const [result, setResult] = useState(null);
+  const selected = watches.some(w => w.id === target) ? target : (watches[0]?.id || '');
+  const emailOf = id => watches.find(w => w.id === id)?.email;
+
+  async function load() {
+    const [w, x] = await Promise.all([api('/api/watches'), api('/api/exposures')]);
+    if (w.status === 401) return onLogout();
+    setWatches(await w.json()); setExposures(await x.json());
+  }
+  useEffect(() => { load(); const timer = setInterval(load, 5000); return () => clearInterval(timer); }, []);
+
+  async function act(url, method, body, message) {
+    const res = await api(url, method, body);
+    const data = await res.json();
+    if (!res.ok) return alert(typeof data.detail === 'string' ? data.detail : 'Request failed');
+    if (message) alert(message);
+    await load();
+    return data;
+  }
+  async function add(e) {
+    e.preventDefault();
+    if (await act('/api/watches', 'POST', { email }, 'Link created. Check that inbox. For .test addresses run: python show_mail.py')) setEmail('');
+  }
+  async function scan() {
+    const breaches = status === 200 ? [{ Name: 'FictionalNotes', BreachDate: '2026-02-01', AddedDate: '2026-03-01', DataClasses: ['Email addresses', 'Passwords'] }] : [];
+    setResult(await act('/api/scan', 'POST', { email_id: selected, http_status: status, breaches }));
+  }
+
+  return <div>
+    <p>User: <b>{user}</b> <button onClick={async () => { await api('/api/logout', 'POST'); onLogout(); }}>Log out</button></p>
+    <div className="card"><h2>Watched Emails</h2>
+      <form onSubmit={add}><input type="email" placeholder="user@example.test" value={email} onChange={e => setEmail(e.target.value)} required /><button>Add Watch Asset</button></form>
+      {watches.map(w => <div className="row" key={w.id}>
+        <b>{w.email}</b> {w.verified ? '✅ Verified' : '⚠️ Unverified'}<br />
+        {w.verified
+          ? <button onClick={() => act(`/api/watches/${w.id}/check`, 'POST')}>Check now</button>
+          : <button onClick={() => act(`/api/watches/${w.id}/resend`, 'POST', null, 'Link created. Check that inbox. For .test addresses run: python show_mail.py')}>Send link</button>}
+        <button className="red" onClick={() => act(`/api/watches/${w.id}`, 'DELETE')}>Delete</button>
+      </div>)}
+    </div>
+    <div className="card"><h2>Simulate Scan / Provider Test</h2>
+      <select value={selected} onChange={e => setTarget(e.target.value)}>{watches.map(w => <option key={w.id} value={w.id}>{w.email}</option>)}</select>
+      <select value={status} onChange={e => setStatus(Number(e.target.value))}>
+        <option value="200">200 (breach found)</option><option value="404">404 (clean)</option><option value="429">429 (rate limited)</option><option value="503">503 (unavailable)</option>
+      </select>
+      <button onClick={scan} disabled={!selected}>Run Scan</button>
+      {result && <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(result, null, 2)}</pre>}
+    </div>
+    <div className="card"><h2>Exposure Timeline</h2>
+      {!exposures.length && <p>No exposures recorded yet.</p>}
+      {[...exposures].sort((a, b) => (b.breach_date || '').localeCompare(a.breach_date || '')).map(x => <div className="row" key={x.watch_id + x.breach_name}>
+        <b>{x.breach_name}</b> ({emailOf(x.watch_id)})<br />
+        Breach date: {x.breach_date || 'unknown'} · First seen: {new Date(x.first_seen_at).toLocaleString()}<br />
+        {(x.data_classes || []).map(c => <span className="tag" key={c}>{ICONS[c] || '📄'} {c}</span>)}
+        <ul>{advice(x.data_classes || []).map(t => <li key={t}>{t}</li>)}</ul>
+      </div>)}
+    </div>
+  </div>;
+}
+
+function App() {
+  const [user, setUser] = useState(null);
+  useEffect(() => { api('/api/me').then(async r => r.ok && setUser((await r.json()).user_id)); }, []);
+  return <div><h1>🛡️ BreachAlert</h1>
+    {user ? <Dashboard user={user} onLogout={() => setUser(null)} /> : <Login onLogin={setUser} />}</div>;
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
