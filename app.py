@@ -87,7 +87,7 @@ def log_out(response: Response, session: str = Cookie("")):
 
 @app.get("/api/me")
 def me(user_id: str = Depends(current_user)):
-    return {"user_id": user_id}
+    return {"user_id": user_id, "live": live.enabled()}
 
 @app.get("/api/watches")
 def get_watches(user_id: str = Depends(current_user)):

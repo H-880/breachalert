@@ -7,12 +7,25 @@
 <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.25.6/babel.min.js"></script>
 <style>
-body{background:#111827;color:#f3f4f6;font-family:system-ui,sans-serif;max-width:760px;margin:auto;padding:20px}
-h1{color:#ef4444}h2{color:#818cf8;font-size:1.2rem}
-.card{background:#1f2937;border-radius:8px;padding:18px;margin-bottom:18px}
-input,select,button{font:inherit;padding:9px;border-radius:6px;border:1px solid #374151;background:#111827;color:inherit;margin:4px 4px 4px 0}
-button{background:#4f46e5;cursor:pointer}.red{background:#7f1d1d}
-.row{border-top:1px solid #374151;padding:10px 0}.tag{display:inline-block;background:#374151;border-radius:12px;padding:3px 10px;margin:3px}
+*{box-sizing:border-box}body{margin:0;background:#070d15;color:#e5e9f0;font:14px system-ui,sans-serif}
+h1{font-size:20px}h2{font-size:14px;font-weight:600;margin:0 0 12px}a{color:#60a5fa;text-decoration:none}
+.card{background:#0e1621;border:1px solid #1d2939;border-radius:6px;padding:14px;min-width:0;overflow-wrap:anywhere}
+input,select,button{font:inherit;padding:7px 10px;border-radius:5px;border:1px solid #263449;background:#0a111b;color:inherit;margin:3px 4px 3px 0;max-width:100%}
+button{background:#1d4ed8;cursor:pointer}.red{background:#7f1d1d}small{color:#8b98aa}
+.row{border-top:1px solid #1d2939;padding:9px 0}.tag{display:inline-block;background:#1b2636;border-radius:10px;padding:2px 8px;margin:3px 3px 0 0;font-size:12px}
+.shell{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:100vh}
+nav{border-right:1px solid #1d2939;padding:16px 8px}nav b{display:block;padding:0 10px 16px;font-size:17px}
+nav a{display:block;padding:10px;border-radius:5px;color:#aab4c3}nav a:hover{background:#10233f;color:#fff}
+main{padding:16px;display:grid;gap:12px;align-content:start}
+.top{display:flex;justify-content:space-between;align-items:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.stats strong{display:block;font-size:28px;margin-top:6px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start}
+.donut{width:140px;height:140px;border-radius:50%;display:grid;place-items:center;flex:none}
+.donut div{width:96px;height:96px;border-radius:50%;background:#0e1621;display:grid;place-items:center;font-size:24px}
+.bars{display:flex;gap:10px;align-items:flex-end;height:140px}.bars div{flex:1;text-align:center;font-size:12px}.bars i{display:block;background:#f97316;border-radius:3px 3px 0 0}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:8px 6px;border-top:1px solid #1d2939;vertical-align:top}th{color:#8b98aa;font-weight:500}
+.login{max-width:420px;margin:60px auto;padding:16px}
+@media(max-width:700px){.shell{display:block}nav{display:flex;flex-wrap:wrap;border:0;padding:8px}nav b{width:100%;padding-bottom:6px}}
 </style>
 </head>
 <body>
@@ -141,7 +154,38 @@ function KnownBreaches() {
   </div>;
 }
 
-function Dashboard({ user, onLogout }) {
+const COLORS = ['#ef4444', '#f97316', '#f59e0b', '#3b82f6', '#8b5cf6', '#64748b'];
+function risk(classes) {
+  if (classes.includes('Passwords') || classes.includes('Credit cards')) return ['High', '#ef4444'];
+  if (classes.includes('Phone numbers') || classes.includes('Dates of birth')) return ['Medium', '#f59e0b'];
+  return ['Low', '#22c55e'];
+}
+const count = items => items.reduce((m, k) => ({ ...m, [k]: (m[k] || 0) + 1 }), {});
+
+function Charts({ exposures }) {
+  const all = Object.entries(count(exposures.flatMap(x => x.data_classes || []))).sort((a, b) => b[1] - a[1]);
+  const top = all.slice(0, 5);
+  const rest = all.slice(5).reduce((n, t) => n + t[1], 0);
+  if (rest) top.push(['Other', rest]);
+  const total = top.reduce((n, t) => n + t[1], 0);
+  let used = 0;
+  const slices = top.map((t, i) => `${COLORS[i]} ${used / total * 100}% ${(used += t[1]) / total * 100}%`);
+  const years = Object.entries(count(exposures.map(x => (x.breach_date || '?').slice(0, 4)))).sort().slice(-8);
+  const max = Math.max(1, ...years.map(y => y[1]));
+  return <React.Fragment>
+    <div className="card"><h2>Leaked data types</h2>
+      {total ? <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="donut" style={{ background: `conic-gradient(${slices.join()})` }}><div>{total}</div></div>
+        <div>{top.map((t, i) => <div key={t[0]}><span style={{ color: COLORS[i] }}>●</span> {t[0]}: {t[1]}</div>)}</div>
+      </div> : <small>No data yet.</small>}
+    </div>
+    <div className="card"><h2>Breaches by year</h2>
+      {years.length ? <div className="bars">{years.map(([y, n]) => <div key={y}>{n}<i style={{ height: n / max * 100 }}></i>{y}</div>)}</div> : <small>No data yet.</small>}
+    </div>
+  </React.Fragment>;
+}
+
+function Dashboard({ user, live, onLogout }) {
   const [watches, setWatches] = useState([]);
   const [exposures, setExposures] = useState([]);
   const [email, setEmail] = useState('');
@@ -175,45 +219,57 @@ function Dashboard({ user, onLogout }) {
     setResult(await act('/api/scan', 'POST', { email_id: selected, http_status: status, breaches }));
   }
 
-  return <div>
-    <p>User: <b>{user}</b> <button onClick={async () => { await api('/api/logout', 'POST'); onLogout(); }}>Log out</button></p>
-    <div className="card"><h2>Watched Emails</h2>
-      <form onSubmit={add}><input type="email" placeholder="user@example.test" value={email} onChange={e => setEmail(e.target.value)} required /><button>Add Watch Asset</button></form>
-      {watches.map(w => <div className="row" key={w.id}>
-        <b>{w.email}</b> {w.verified ? '✅ Verified' : '⚠️ Unverified'}<br />
-        {w.verified
-          ? <CheckNow id={w.id} onDone={load} />
-          : <SendLink id={w.id} />}
-        <button className="red" onClick={() => act(`/api/watches/${w.id}`, 'DELETE')}>Delete</button>
-      </div>)}
-    </div>
-    <div className="card"><h2>Simulate Scan / Provider Test</h2>
-      <select value={selected} onChange={e => setTarget(e.target.value)}>{watches.map(w => <option key={w.id} value={w.id}>{w.email}</option>)}</select>
-      <select value={status} onChange={e => setStatus(Number(e.target.value))}>
-        <option value="200">200 (breach found)</option><option value="404">404 (clean)</option><option value="429">429 (rate limited)</option><option value="503">503 (unavailable)</option>
-      </select>
-      <button onClick={scan} disabled={!selected}>Run Scan</button>
-      {result && <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(result, null, 2)}</pre>}
-    </div>
-    <div className="card"><h2>Exposure Timeline</h2>
-      {!exposures.length && <p>No exposures recorded yet.</p>}
-      {[...exposures].sort((a, b) => (b.breach_date || '').localeCompare(a.breach_date || '')).map(x => <div className="row" key={x.watch_id + x.breach_name}>
-        <b>{x.breach_name}</b> ({emailOf(x.watch_id)})<br />
-        Breach date: {x.breach_date || 'unknown'} · First seen: {new Date(x.first_seen_at).toLocaleString()}<br />
-        {(x.data_classes || []).map(c => <span className="tag" key={c}>{ICONS[c] || '📄'} {c}</span>)}
-        <ul>{advice(x.data_classes || []).map(t => <li key={t}>{t}</li>)}</ul>
-      </div>)}
-    </div>
-    <PasswordCheck />
-    <KnownBreaches />
+  const sorted = [...exposures].sort((a, b) => (b.breach_date || '').localeCompare(a.breach_date || ''));
+  const stats = [
+    ['Watched emails', watches.length, '#60a5fa'],
+    ['Verified', watches.filter(w => w.verified).length, '#22c55e'],
+    ['Breaches found', exposures.length, '#ef4444'],
+    ['Passwords exposed', exposures.filter(x => (x.data_classes || []).includes('Passwords')).length, '#f97316'],
+    ['Latest breach', sorted[0]?.breach_date?.slice(0, 4) || '-', '#a78bfa']];
+
+  return <div className="shell">
+    <nav><b>🛡️ BreachAlert</b><a href="#overview">📊 Overview</a><a href="#emails">📧 Emails</a><a href="#exposures">🚨 Exposures</a><a href="#password">🔑 Password check</a><a href="#known">🌐 Known breaches</a></nav>
+    <main>
+      <div className="top" id="overview"><h1>Overview</h1>
+        <div>👤 {user} <button onClick={async () => { await api('/api/logout', 'POST'); onLogout(); }}>Log out</button></div></div>
+      <div className="stats">{stats.map(([label, value, color]) => <div className="card" key={label}>{label}<strong style={{ color }}>{value}</strong></div>)}</div>
+      <div className="cols">
+        <Charts exposures={exposures} />
+        <div className="card" id="emails"><h2>Watched emails</h2>
+          <form onSubmit={add}><input type="email" placeholder="user@example.test" value={email} onChange={e => setEmail(e.target.value)} required /><button>Add email</button></form>
+          {watches.map(w => <div className="row" key={w.id}>
+            <b>{w.email}</b> {w.verified ? '✅ Verified' : '⚠️ Unverified'}<br />
+            {w.verified ? <CheckNow id={w.id} onDone={load} /> : <SendLink id={w.id} />}
+            <button className="red" onClick={() => act(`/api/watches/${w.id}`, 'DELETE')}>Delete</button>
+          </div>)}
+        </div>
+      </div>
+      <div className="card" id="exposures" style={{ overflowX: 'auto' }}><h2>Exposure timeline</h2>
+        {!sorted.length ? <small>No exposures recorded yet.</small> : <table><thead><tr><th>Breach</th><th>Date</th><th>Risk</th><th>Leaked data</th><th>What to do</th></tr></thead>
+          <tbody>{sorted.map(x => { const classes = x.data_classes || []; const [level, color] = risk(classes); return <tr key={x.watch_id + x.breach_name}>
+            <td><b>{x.breach_name}</b><br /><small>{emailOf(x.watch_id)}</small></td><td>{x.breach_date || 'unknown'}</td><td style={{ color }}>{level}</td>
+            <td>{classes.map(c => <span className="tag" key={c}>{ICONS[c] || '📄'} {c}</span>)}</td>
+            <td>{advice(classes).join(' ')}</td></tr>; })}</tbody></table>}
+      </div>
+      {!live && <div className="card"><h2>Test tools: simulate a scan</h2>
+        <select value={selected} onChange={e => setTarget(e.target.value)}>{watches.map(w => <option key={w.id} value={w.id}>{w.email}</option>)}</select>
+        <select value={status} onChange={e => setStatus(Number(e.target.value))}>
+          <option value="200">200 (breach found)</option><option value="404">404 (clean)</option><option value="429">429 (rate limited)</option><option value="503">503 (unavailable)</option>
+        </select>
+        <button onClick={scan} disabled={!selected}>Run Scan</button>
+        {result && <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(result, null, 2)}</pre>}
+      </div>}
+      <div className="cols"><div id="password"><PasswordCheck /></div><div id="known"><KnownBreaches /></div></div>
+    </main>
   </div>;
 }
 
 function App() {
-  const [user, setUser] = useState(null);
-  useEffect(() => { api('/api/me').then(async r => r.ok && setUser((await r.json()).user_id)); }, []);
-  return <div><h1>🛡️ BreachAlert</h1>
-    {user ? <Dashboard user={user} onLogout={() => setUser(null)} /> : <Login onLogin={setUser} />}</div>;
+  const [me, setMe] = useState(null);
+  const load = () => api('/api/me').then(async r => r.ok && setMe(await r.json()));
+  useEffect(() => { load(); }, []);
+  return me ? <Dashboard user={me.user_id} live={me.live} onLogout={() => setMe(null)} />
+    : <div className="login"><h1>🛡️ BreachAlert</h1><Login onLogin={load} /></div>;
 }
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 </script>
