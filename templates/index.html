@@ -91,6 +91,56 @@ function CheckNow({ id, onDone }) {
   return <button style={{ background: looks[state][1] }} disabled={state === 'checking'} onClick={check}>{looks[state][0]}</button>;
 }
 
+function PasswordCheck() {
+  const [password, setPassword] = useState('');
+  const [message, setMessage] = useState('');
+  async function check(e) {
+    e.preventDefault();
+    setMessage('Checking...');
+    try {
+      const bytes = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(password));
+      const hash = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      const res = await fetch('https://api.pwnedpasswords.com/range/' + hash.slice(0, 5));
+      if (!res.ok) throw new Error();
+      const line = (await res.text()).split('\n').find(l => l.startsWith(hash.slice(5)));
+      setMessage(line
+        ? `⚠️ Found ${Number(line.split(':')[1]).toLocaleString()} times in leaks. Do not use this password.`
+        : '✅ Not found in known leaks. This does not prove it is strong.');
+      setPassword('');
+    } catch { setMessage('Could not check. Try again.'); }
+  }
+  return <div className="card"><h2>Has my password leaked?</h2>
+    <form onSubmit={check}><input type="password" autoComplete="off" placeholder="Password to check" value={password} onChange={e => setPassword(e.target.value)} required /><button>Check password</button></form>
+    <p>{message}</p>
+    <small>Checked in your browser. Only the first 5 characters of its hash are sent to Pwned Passwords.</small>
+  </div>;
+}
+
+function KnownBreaches() {
+  const [q, setQ] = useState('');
+  const [list, setList] = useState([]);
+  const [message, setMessage] = useState('Loading...');
+  async function search(text) {
+    setMessage('Loading...');
+    try {
+      const res = await api('/api/breaches?q=' + encodeURIComponent(text));
+      if (!res.ok) throw new Error();
+      const found = await res.json();
+      setList(found); setMessage(found.length ? '' : 'No matching breach.');
+    } catch { setList([]); setMessage('Breach list unavailable. Try again later.'); }
+  }
+  useEffect(() => { search(''); }, []);
+  return <div className="card"><h2>Known breaches</h2>
+    <form onSubmit={e => { e.preventDefault(); search(q); }}><input placeholder="Company name" value={q} onChange={e => setQ(e.target.value)} /><button>Search</button></form>
+    <p>{message}</p>
+    {list.map(b => <div className="row" key={b.Name}>
+      <b>{b.Title}</b> · {b.BreachDate} · {Number(b.PwnCount).toLocaleString()} accounts<br />
+      {(b.DataClasses || []).map(c => <span className="tag" key={c}>{ICONS[c] || '📄'} {c}</span>)}
+    </div>)}
+    <small>Data from <a href="https://haveibeenpwned.com" target="_blank" rel="noreferrer" style={{ color: '#a5b4fc' }}>Have I Been Pwned</a> (CC BY 4.0). This list does not say whether your email was in a breach.</small>
+  </div>;
+}
+
 function Dashboard({ user, onLogout }) {
   const [watches, setWatches] = useState([]);
   const [exposures, setExposures] = useState([]);
@@ -154,6 +204,8 @@ function Dashboard({ user, onLogout }) {
         <ul>{advice(x.data_classes || []).map(t => <li key={t}>{t}</li>)}</ul>
       </div>)}
     </div>
+    <PasswordCheck />
+    <KnownBreaches />
   </div>;
 }
 

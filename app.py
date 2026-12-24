@@ -9,7 +9,7 @@ from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from starter import auth, db, live, scanner as scans, verify
+from starter import auth, db, hibp, live, scanner as scans, verify
 from starter.core import BreachMonitorEngine, load_fixture
 
 DB_PATH = Path(os.environ.get("BREACHALERT_DB") or Path(__file__).parent / "breachalert.db")
@@ -167,6 +167,14 @@ def check_now(watch_id: str, user_id: str = Depends(current_user)):
 def check_status(watch_id: str, user_id: str = Depends(current_user)):
     own_watch(watch_id, user_id)
     return {"status": scanner.last.get(watch_id, "pending")}
+
+@app.get("/api/breaches")
+def known_breaches(q: str = "", user_id: str = Depends(current_user)):
+    try:
+        found = hibp.breaches()
+    except (OSError, ValueError):
+        raise HTTPException(status_code=502, detail="Breach list unavailable. Try again later.")
+    return [b for b in found if q.lower() in (b["Title"] or "").lower()][:10]
 
 @app.get("/api/exposures")
 def get_exposures(user_id: str = Depends(current_user)):
